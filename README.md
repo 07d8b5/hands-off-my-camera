@@ -2,9 +2,10 @@
 
 Independent right-stick camera control for Dusklight.
 
-- Preserves camera orientation during movement and room transitions.
+- Preserves camera orientation during movement; adopts the game's entry angle when entering a new area.
 - Collisions shorten camera distance without changing the orbit angle.
 - Configurable 8-direction snapping, deadzone, rotation speed, and distance.
+- Configurable FOV that stays fixed during gameplay, aiming and cutscenes.
 - Separate toggles for native Z-targeting, L-centering, hawk aiming, and item aiming.
 - Retains native cutscene cameras.
 
@@ -30,6 +31,8 @@ iOS cannot install native mods through Online mods; they must be bundled and sig
 | 8-direction snapping | 0% is smooth analog; 100% snaps to cardinal and diagonal directions | 0% |
 | Rotation speed | Camera rotation at full stick deflection | 150°/s |
 | Orbit distance | Camera distance, shortened by collisions | 350 |
+| Reset on area change | Use the native entry angle after transitions; disable to preserve the previous angle | On |
+| Vertical FOV | Vertical field of view, 30–110°; unchanged during aiming and cutscenes | 60° |
 | Z-targeting camera | Normal camera behavior while locked onto a target | On |
 | L-button centering | Normal behind-Link centering without a target | On |
 | Hawk aiming camera | Keep the camera aligned with hawk aiming | On |
@@ -38,6 +41,8 @@ iOS cannot install native mods through Online mods; they must be bundled and sig
 Hawk aiming has its own toggle, independent of Allow aiming camera. Existing saved settings are preserved; set Allow aiming camera to 1 if it was previously disabled. Native targeting and hawk views return to free orbit at their final angle.
 
 Vanilla camera inversion is respected; rotation speed is controlled by this mod.
+
+The FOV setting also overrides scripted zoom.
 
 ## Build
 

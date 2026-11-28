@@ -12,6 +12,7 @@
 #include "dusk/settings.h"
 #include "orbit.hpp"
 #include "camera_effects.hpp"
+#include "area_transition.hpp"
 
 DEFINE_MOD();
 IMPORT_SERVICE(LogService, svc_log);
@@ -19,12 +20,15 @@ IMPORT_SERVICE(HookService, svc_hook);
 IMPORT_SERVICE(ConfigService, svc_config);
 IMPORT_SERVICE(UiService, svc_ui);
 DEFINE_HOOK_SYMBOL("dCamera_c::Run", bool(dCamera_c*), CameraRun);
+DEFINE_HOOK_SYMBOL("dCamera_c::NotRun", bool(dCamera_c*), CameraNotRun);
 DEFINE_HOOK_SYMBOL("dCamera_c::freeCamera", bool(dCamera_c*), FreeCamera);
 
 namespace {
 ConfigVarHandle deadzone_var{}, speed_var{}, distance_var{}, aim_var{};
 ConfigVarHandle snapping_var{};
 ConfigVarHandle targeting_var{}, centering_var{}, hawk_var{};
+ConfigVarHandle area_reset_var{};
+ConfigVarHandle fov_var{};
 // Resolve the assigned SDL instance instead of depending on Aurora's private
 // GameController layout and its unrelated container/header dependencies.
 using GetControllerInstance = Sint32 (*)(uint32_t) noexcept;
@@ -34,7 +38,7 @@ decltype(&SDL_GetGamepadAxis) get_axis = nullptr;
 decltype(&dusk::getSettings) get_settings = nullptr;
 struct State {
     unsnapped::Orbit orbit;
-    float fov = 60;
+    unsnapped::AreaTransition area;
     bool initialized = false;
 } state;
 
@@ -59,6 +63,24 @@ bool hawk_aiming(dCamera_c* cam) {
     return cam && cam->mpPlayerActor &&
         static_cast<daPy_py_c*>(cam->mpPlayerActor)->checkHawkWait();
 }
+bool manages_camera(dCamera_c* cam) {
+    if (!cam || !cam->mpPlayerActor || cam->mPadID != 0) return false;
+    const auto& game = get_settings().game;
+    return game.freeCamera.getValue() && !game.debugFlyCam.getValue();
+}
+HookAction before_camera(ModContext*, void* args, void*, void*) {
+    auto* cam = mods::arg<dCamera_c*>(args, 0);
+    if (!manages_camera(cam)) return HOOK_CONTINUE;
+    const auto* stage = dComIfGp_getStartStageName();
+    if (state.area.observe({stage ? stage : "", dComIfGp_roomControl_getStayNo(),
+                           cam, cam->mpPlayerActor, cam->mFrameCounter},
+                          config_bool(area_reset_var, true))) {
+        state.initialized = false;
+    }
+    // Clear the old manual orientation before the native camera handles the new room.
+    if (state.area.pending()) cam->mCamParam.mManualMode = 0;
+    return HOOK_CONTINUE;
+}
 bool native_centering(dCamera_c* cam) {
     if (!cam || !cam->mpPlayerActor || cam->mPadID != 0) return false;
     const auto& game = get_settings().game;
@@ -71,8 +93,8 @@ bool native_centering(dCamera_c* cam) {
 }
 HookAction before_free_camera(ModContext*, void* args, void* retval, void*) {
     auto* cam = mods::arg<dCamera_c*>(args, 0);
-    if (!native_centering(cam)) return HOOK_CONTINUE;
-    // Prevent Dusklight's own free-camera override from undoing its native centering.
+    if (!manages_camera(cam) || (!state.area.pending() && !native_centering(cam))) return HOOK_CONTINUE;
+    // Preserve native entry/centering views instead of reapplying a manual angle.
     cam->mCamParam.mManualMode = 0;
     *static_cast<bool*>(retval) = false;
     return HOOK_SKIP_ORIGINAL;
@@ -111,19 +133,25 @@ void apply_camera(dCamera_c* cam) {
     if (!cam || !cam->mpPlayerActor || cam->mPadID != 0) return;
     const auto& game = get_settings().game;
     if (!game.freeCamera.getValue() || game.debugFlyCam.getValue()) { state = {}; return; }
-    // Retain orientation across room changes, actor replacement and camera resets.
-    // Only disabling Free Camera (or unloading this mod) resets the orbit.
-    // Scripted scenes retain their original camera. Do not reset the stored orbit.
+    // Scripted scenes retain their native camera. An area reset remains pending
+    // until normal gameplay resumes, so an entry cutscene cannot revive the old angle.
     if (dComIfGp_event_runCheck() || dComIfGp_evmng_cameraPlay() || cam->chkFlag(0x20000000)) return;
     // Native item aiming is enabled by default; hawk aiming has its own toggle.
     if (!hawk_aiming(cam) && config_int(aim_var,1) &&
         (cam->mCurMode == 4 || dCamera_c::isAimActive())) return;
+    if (state.area.pending()) {
+        state.orbit.yaw = cam->mViewCache.mDirection.U().Degree();
+        state.orbit.pitch = std::clamp(double(cam->mViewCache.mDirection.V().Degree()), -85.0, 85.0);
+        state.initialized = true;
+        state.area.adopted();
+        // Display the exact native entry view on this frame; manual orbit starts
+        // from its orientation on the next gameplay frame.
+        return;
+    }
     if (native_centering(cam)) {
         // Keep the native view and resume manual orbit from its final orientation on release.
         state.orbit.yaw = cam->mViewCache.mDirection.U().Degree();
         state.orbit.pitch = std::clamp(double(cam->mViewCache.mDirection.V().Degree()), -85.0, 85.0);
-        if (!state.initialized)
-            state.fov = std::isfinite(cam->mFovy) && cam->mFovy>=35 && cam->mFovy<=85 ? cam->mFovy : 60.0f;
         state.initialized = true;
         cam->mCamParam.mManualMode = 0;
         return;
@@ -131,7 +159,6 @@ void apply_camera(dCamera_c* cam) {
     if (!state.initialized) {
         state.orbit.yaw = cam->mViewCache.mDirection.U().Degree();
         state.orbit.pitch = std::clamp(double(cam->mViewCache.mDirection.V().Degree()), -85.0, 85.0);
-        state.fov = std::isfinite(cam->mFovy) && cam->mFovy>=35 && cam->mFovy<=85 ? cam->mFovy : 60.0f;
         state.initialized = true;
     }
     bool visible = false;
@@ -149,7 +176,7 @@ void apply_camera(dCamera_c* cam) {
                                 flipX, game.invertCameraYAxis.getValue());
         }
     }
-    // Fixed radius and FOV prevent automatic zoom. The pivot follows Link's attention point.
+    // Fixed target radius; the pivot follows Link's attention point.
     const auto r = unsnapped::direction(state.orbit);
     const cXyz ray{float(r.x),float(r.y),float(r.z)};
     const cXyz pivot = cam->attentionPos(cam->mpPlayerActor);
@@ -163,7 +190,6 @@ void apply_camera(dCamera_c* cam) {
     cam->mViewCache.mCenter = pivot; cam->mViewCache.mEye = pivot + scale(ray,desired);
     cam->mViewCache.mDirection = cam->mDirection; cam->mViewCache.mDirection.R(desired);
     cam->mBank = cSAngle(0.0f); cam->mViewCache.mBank = cam->mBank;
-    cam->mFovy = state.fov; cam->mViewCache.mFovy = state.fov;
     cam->mUp.set(0.0f,1.0f,0.0f);
     cam->mForwardTiltOffset = cSAngle(0.0f);
     cam->clrFlag(0x10); // no scripted up-vector steering in gameplay
@@ -173,8 +199,23 @@ void apply_camera(dCamera_c* cam) {
     cam->mCamParam.freeXAngle = float(state.orbit.yaw);
     cam->mCamParam.freeYAngle = float(state.orbit.pitch);
 }
+void apply_fov(dCamera_c* cam) {
+    if (!cam || !cam->mpPlayerActor || cam->mPadID != 0) return;
+    const float fov = float(std::clamp(config_int(fov_var,60), int64_t{30}, int64_t{110}));
+    cam->mFovy = fov;
+    cam->mViewCache.mFovy = fov;
+    cam->mShake.field_0x3c = 0.0f;
+}
 void after_camera(ModContext*, void* args, void*, void*) {
-    apply_camera(mods::arg<dCamera_c*>(args,0));
+    auto* cam = mods::arg<dCamera_c*>(args,0);
+    apply_camera(cam);
+    // Run this after every early return from orbit control, including aiming,
+    // centering and scripted frames, to keep a custom FOV constant across modes.
+    apply_fov(cam);
+}
+void after_stopped_camera(ModContext*, void* args, void*, void*) {
+    // Cutscenes may use NotRun instead of Run. Preserve their view but override FOV.
+    apply_fov(mods::arg<dCamera_c*>(args,0));
 }
 ModResult register_int(const char* name, int defaultValue, ConfigVarHandle* handle) {
     ConfigVarDesc desc = CONFIG_VAR_DESC_INIT;
@@ -193,6 +234,7 @@ ModResult build_panel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
         {"8-direction snapping", "0% = smooth analog direction; 100% = nearest cardinal or diagonal. Preserves stick strength. Applies to independent orbit only.",snapping_var,0,100,1,"%"},
         {"Rotation speed", "Same angular speed on both axes, at full stick deflection.",speed_var,15,360,5," deg/s"},
         {"Orbit distance", "Fixed target distance, reduced only by collision.",distance_var,100,900,10,""},
+        {"Vertical FOV", "Custom field of view in degrees. Stays constant during aiming and cutscenes, overriding scripted zoom.",fov_var,30,110,1," deg"},
         {"Allow aiming camera", "0 = always third-person during gameplay; 1 = allow normal aiming and first-person views.",aim_var,0,1,1,""}
     };
     for (const auto& item : items) {
@@ -205,6 +247,7 @@ ModResult build_panel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
     }
     struct Toggle { const char* label; const char* help; ConfigVarHandle handle; };
     const Toggle toggles[] = {
+        {"Reset on area change", "Start from the game's camera angle when entering an area. Turn off to preserve the previous orbit angle.", area_reset_var},
         {"Z-targeting camera", "Use the normal game camera while locked onto a target. Resume free orbit from the resulting angle when released.", targeting_var},
         {"L-button centering", "Use normal behind-Link centering while targeting without a target. Uses the game's configured targeting button.", centering_var},
         {"Hawk aiming camera", "Keep the normal camera aligned with hawk aiming. Turn off for independent orbit. Overrides Allow aiming camera for the hawk only.", hawk_var}
@@ -232,14 +275,20 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
         (r=register_int("rotation_speed",150,&speed_var))!=MOD_OK ||
         (r=register_int("orbit_distance",350,&distance_var))!=MOD_OK ||
         (r=register_int("allow_aiming_camera",1,&aim_var))!=MOD_OK ||
+        (r=register_int("vertical_fov",60,&fov_var))!=MOD_OK ||
         (r=register_bool("z_targeting_camera",true,&targeting_var))!=MOD_OK ||
         (r=register_bool("l_button_centering",true,&centering_var))!=MOD_OK ||
         (r=register_bool("hawk_aiming_camera",true,&hawk_var))!=MOD_OK) return r;
+    if ((r=register_bool("reset_on_area_change",true,&area_reset_var))!=MOD_OK) return r;
     UiModsPanelDesc panel=UI_MODS_PANEL_DESC_INIT; panel.build=build_panel;
     r=svc_ui->register_mods_panel(mod_ctx,&panel); if (r!=MOD_OK) return r;
     r=mods::hook::add_pre<FreeCamera>(svc_hook,before_free_camera);
     if (r!=MOD_OK) return r;
+    r=mods::hook::add_pre<CameraRun>(svc_hook,before_camera);
+    if (r!=MOD_OK) return r;
     r=mods::hook::add_post<CameraRun>(svc_hook,after_camera);
+    if (r!=MOD_OK) return r;
+    r=mods::hook::add_post<CameraNotRun>(svc_hook,after_stopped_camera);
     if (r==MOD_OK) mods::log::info("Hands Off My Camera: independent orbit enabled");
     return r;
 }

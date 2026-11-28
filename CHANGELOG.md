@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Default to the game's entry camera angle after room/stage transitions and camera reloads, instead of restoring the previous area's orbit angle.
+- Add `Reset on area change`, enabled by default. Disable it to preserve the previous angle.
+- Keep entry resets pending through scripted transitions, then resume manual orbit from the native gameplay view.
+- Add adjustable vertical FOV (30–110°, default 60°), kept constant during gameplay, aiming and cutscenes, overriding scripted zoom.
+
 ## 0.3.1
 
 - Enable normal item aiming and first-person camera views by default (`Allow aiming camera = 1`). Existing saved values are preserved.
