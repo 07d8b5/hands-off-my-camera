@@ -2,7 +2,7 @@
 
 ## 0.2.5
 
-Initial GitHub source release as **Hands Off My Camera** (previously Unsnapped Camera).
+Initial release of **Hands Off My Camera**.
 
 - Independent analog yaw/pitch orbit with a radial deadzone.
 - Configurable 8-direction snapping from 0–100%, default 0%.
