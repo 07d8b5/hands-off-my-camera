@@ -1,7 +1,7 @@
 {
   "id": "org.unsnapped.camera",
   "name": "Hands Off My Camera",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "author": "07d8b5",
-  "description": "Analog camera orbit with adjustable 8-direction snapping and optional normal targeting, centering and aiming. Dusklight v2.0.3 Linux x86_64."
+  "description": "Analog camera orbit with adjustable 8-direction snapping and optional normal targeting, centering and aiming. Requires Dusklight v2.0.3."
 }

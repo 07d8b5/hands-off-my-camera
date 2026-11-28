@@ -10,13 +10,17 @@ Independent right-stick camera control for Dusklight.
 
 ## Install
 
-Requires **Dusklight v2.0.3 on Linux x86_64** and a controller.
+Requires **Dusklight v2.0.3** and a controller.
 
-1. Download `unsnapped_camera.dusk` from a release or build it below.
-2. Close Dusklight and copy it into `~/.local/share/TwilitRealm/Dusklight/mods/`.
+1. Download `hands-off-my-camera.dusk` from a release or the combined GitHub Actions artifact.
+2. Close Dusklight and copy the `.dusk` into your installation's `mods` folder.
 3. Enable **Hands Off My Camera** in Mods and **Free Camera** in game settings. Restart if prompted.
 
 For custom installations, use the active `mods` folder. Bind First Person Camera to a separate button instead of C-up.
+
+Build targets: Windows x64/ARM64, macOS Intel/Apple Silicon, Linux x64/ARM64, and Android ARM64. GitHub Actions merges these into one `.dusk`. Other-platform builds must pass CI before release; only Linux x64 builds have been verified locally.
+
+iOS cannot install native mods through Online mods; they must be bundled and signed with the app.
 
 ## Settings
 
@@ -37,18 +41,18 @@ Vanilla camera inversion is respected; rotation speed is controlled by this mod.
 
 ## Build
 
-Requires Git, a C++20 compiler, CMake 3.26+, Ninja, and internet access. On Arch:
+Requires Git, a C++20 compiler (MSVC on Windows), CMake 3.26+, Ninja, and internet access. Run from a compiler-enabled terminal:
 
 ```sh
-sudo pacman -S --needed base-devel git cmake ninja
-bash build.sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --parallel --target unsnapped_camera_package
 ```
 
-Output: `build/mods/unsnapped_camera.dusk`.
+Output: `build/mods/unsnapped_camera.dusk` for the current platform. CMake fetches the pinned SDK and SDL headers. Windows, macOS and Android builds also download the SDK's game link stub.
 
-GitHub Actions also builds the package: open **Actions → Build Linux mod** and download the artifact from a successful run. Extract the ZIP to get the `.dusk` file.
+For all platforms, push to GitHub and open **Actions → Build**. Download the **hands-off-my-camera** artifact after every job succeeds, then extract `hands-off-my-camera.dusk`. Use that combined package for releases and the Dusklight catalog.
 
-Run standalone tests with `bash test.sh`.
+Run camera tests with `bash test.sh` and package tests with `python3 -m unittest discover -s tests -p '*_test.py'`.
 
 ## Status
 

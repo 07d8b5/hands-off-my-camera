@@ -1,6 +1,5 @@
 #include <array>
 #include <string_view>
-#include <dlfcn.h>
 #include <mods/service.hpp>
 #include <mods/svc/hook.hpp>
 #include <mods/svc/log.hpp>
@@ -9,7 +8,6 @@
 #include <d/d_camera.h>
 #include <d/d_com_inf_game.h>
 #include <d/actor/d_a_player.h>
-#include <aurora/lib/input.hpp>
 #include <SDL3/SDL_gamepad.h>
 #include "dusk/settings.h"
 #include "orbit.hpp"
@@ -27,7 +25,11 @@ namespace {
 ConfigVarHandle deadzone_var{}, speed_var{}, distance_var{}, aim_var{};
 ConfigVarHandle snapping_var{};
 ConfigVarHandle targeting_var{}, centering_var{}, hawk_var{};
-decltype(&aurora::input::get_controller_for_player) get_controller = nullptr;
+// Resolve the assigned SDL instance instead of depending on Aurora's private
+// GameController layout and its unrelated container/header dependencies.
+using GetControllerInstance = Sint32 (*)(uint32_t) noexcept;
+GetControllerInstance get_controller_instance = nullptr;
+decltype(&SDL_GetGamepadFromID) get_gamepad = nullptr;
 decltype(&SDL_GetGamepadAxis) get_axis = nullptr;
 decltype(&dusk::getSettings) get_settings = nullptr;
 struct State {
@@ -38,8 +40,7 @@ struct State {
 
 template<class T> bool resolve(T& dest, const char* name) {
     void* addr = nullptr;
-    if (svc_hook->resolve(mod_ctx, name, &addr, nullptr) != MOD_OK || !addr)
-        addr = dlsym(RTLD_DEFAULT, name);
+    if (svc_hook->resolve(mod_ctx, name, &addr, nullptr) != MOD_OK) addr = nullptr;
     dest = reinterpret_cast<T>(addr);
     if (!dest) mods::log::error("{}", name);
     return dest != nullptr;
@@ -135,10 +136,10 @@ void apply_camera(dCamera_c* cam) {
     }
     bool visible = false;
     if (svc_ui->is_any_document_visible(mod_ctx, &visible) == MOD_OK && !visible && !cam->chkFlag(0x800000)) {
-        auto controller = get_controller(cam->mPadID);
-        if (controller && controller->m_controller) {
-            auto stick = unsnapped::radial(get_axis(controller->m_controller, SDL_GAMEPAD_AXIS_RIGHTX),
-                get_axis(controller->m_controller, SDL_GAMEPAD_AXIS_RIGHTY),
+        auto* controller = get_gamepad(static_cast<SDL_JoystickID>(get_controller_instance(cam->mPadID)));
+        if (controller) {
+            auto stick = unsnapped::radial(get_axis(controller, SDL_GAMEPAD_AXIS_RIGHTX),
+                get_axis(controller, SDL_GAMEPAD_AXIS_RIGHTY),
                 std::clamp(config_int(deadzone_var,5),int64_t{0},int64_t{50})/100.0);
             stick = unsnapped::snap_eight(stick,
                 std::clamp(config_int(snapping_var,0),int64_t{0},int64_t{100})/100.0);
@@ -221,7 +222,8 @@ ModResult build_panel(ModContext* ctx, UiElementHandle pane, void*, ModError*) {
 extern "C" {
 MOD_EXPORT ModResult mod_initialize(ModError*) {
     state={};
-    if (!resolve(get_controller,"aurora::input::get_controller_for_player") ||
+    if (!resolve(get_controller_instance,"aurora::input::get_instance_for_player") ||
+        !resolve(get_gamepad,"SDL_GetGamepadFromID") ||
         !resolve(get_axis,"SDL_GetGamepadAxis") ||
         !resolve(get_settings,"dusk::getSettings")) return MOD_UNAVAILABLE;
     ModResult r;
