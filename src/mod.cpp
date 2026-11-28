@@ -115,8 +115,8 @@ void apply_camera(dCamera_c* cam) {
     // Only disabling Free Camera (or unloading this mod) resets the orbit.
     // Scripted scenes retain their original camera. Do not reset the stored orbit.
     if (dComIfGp_event_runCheck() || dComIfGp_evmng_cameraPlay() || cam->chkFlag(0x20000000)) return;
-    // Optional escape hatch for aim puzzles, off by default as requested.
-    if (!hawk_aiming(cam) && config_int(aim_var,0) &&
+    // Native item aiming is enabled by default; hawk aiming has its own toggle.
+    if (!hawk_aiming(cam) && config_int(aim_var,1) &&
         (cam->mCurMode == 4 || dCamera_c::isAimActive())) return;
     if (native_centering(cam)) {
         // Keep the native view and resume manual orbit from its final orientation on release.
@@ -231,7 +231,7 @@ MOD_EXPORT ModResult mod_initialize(ModError*) {
         (r=register_int("eight_direction_snapping",0,&snapping_var))!=MOD_OK ||
         (r=register_int("rotation_speed",150,&speed_var))!=MOD_OK ||
         (r=register_int("orbit_distance",350,&distance_var))!=MOD_OK ||
-        (r=register_int("allow_aiming_camera",0,&aim_var))!=MOD_OK ||
+        (r=register_int("allow_aiming_camera",1,&aim_var))!=MOD_OK ||
         (r=register_bool("z_targeting_camera",true,&targeting_var))!=MOD_OK ||
         (r=register_bool("l_button_centering",true,&centering_var))!=MOD_OK ||
         (r=register_bool("hawk_aiming_camera",true,&hawk_var))!=MOD_OK) return r;

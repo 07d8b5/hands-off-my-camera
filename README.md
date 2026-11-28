@@ -33,9 +33,9 @@ iOS cannot install native mods through Online mods; they must be bundled and sig
 | Z-targeting camera | Normal camera behavior while locked onto a target | On |
 | L-button centering | Normal behind-Link centering without a target | On |
 | Hawk aiming camera | Keep the camera aligned with hawk aiming | On |
-| Allow aiming camera | Normal item aiming and first-person views | Off |
+| Allow aiming camera | Normal item aiming and first-person views | On |
 
-Hawk aiming has its own toggle, independent of Allow aiming camera. Turn Allow aiming camera on if item aiming is difficult. Native targeting and hawk views return to free orbit at their final angle.
+Hawk aiming has its own toggle, independent of Allow aiming camera. Existing saved settings are preserved; set Allow aiming camera to 1 if it was previously disabled. Native targeting and hawk views return to free orbit at their final angle.
 
 Vanilla camera inversion is respected; rotation speed is controlled by this mod.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Enable normal item aiming and first-person camera views by default (`Allow aiming camera = 1`). Existing saved values are preserved.
+
 ## 0.3.0
 
 - Add GitHub Actions build targets for Windows x64/ARM64, macOS Intel/Apple Silicon, Linux x64/ARM64, and Android ARM64.
