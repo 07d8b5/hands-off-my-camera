@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Combine native .dusk packages after validating shared content and native metadata."""
 import argparse
+import json
 import subprocess
 import tempfile
 import zipfile
@@ -27,8 +28,15 @@ def merge(inputs, output, symgen):
         common = {name: data for name, data in files.items() if not name.startswith('lib/')}
         if 'mod.json' not in common:
             raise ValueError(f'Missing mod.json: {bundle}')
+        # Windows checkouts may use CRLF. Compare the manifest's values, while
+        # still requiring every shared resource to match byte-for-byte.
+        common['mod.json'] = (json.dumps(json.loads(common['mod.json']),
+                                        sort_keys=True, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
         if shared is not None and common != shared:
-            raise ValueError('Packages must have identical metadata and shared resources')
+            changed = sorted(name for name in common.keys() | shared.keys()
+                             if common.get(name) != shared.get(name))
+            raise ValueError('Packages must have identical metadata and shared resources; '
+                             f'differing files in {bundle}: {", ".join(changed)}')
         shared = common
         found = {PurePosixPath(name).parts[1] for name in files
                  if name.startswith('lib/') and len(PurePosixPath(name).parts) >= 3}

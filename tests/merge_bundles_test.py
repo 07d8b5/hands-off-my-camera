@@ -58,6 +58,23 @@ class BundleTests(unittest.TestCase):
             merge([first, second], self.output, 'symgen')
         self.assertFalse(self.output.exists())
 
+    def test_accepts_windows_line_endings_and_json_formatting(self):
+        linux = self.bundle('linux.dusk', 'linux-x86_64',
+                            b'{\n  "id": "camera", "version": "1"\n}\n')
+        windows = self.bundle('windows.dusk', 'windows-amd64',
+                              b'{\r\n  "version": "1",\r\n  "id": "camera"\r\n}\r\n')
+        with patch('tools.merge_bundles.subprocess.run'):
+            merge([linux, windows], self.output, 'symgen')
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual(json.loads(archive.read('mod.json')), {'id': 'camera', 'version': '1'})
+            self.assertNotIn(b'\r', archive.read('mod.json'))
+
+    def test_rejects_changed_shared_resources(self):
+        linux = self.bundle('linux.dusk', 'linux-x86_64', extra={'res/icon.png': b'first'})
+        windows = self.bundle('windows.dusk', 'windows-amd64', extra={'res/icon.png': b'second'})
+        with self.assertRaisesRegex(ValueError, 'res/icon.png'):
+            merge([linux, windows], self.output, 'symgen')
+
     def test_rejects_duplicate_platform(self):
         first = self.bundle('a.dusk', 'linux-x86_64')
         second = self.bundle('b.dusk', 'linux-x86_64')
